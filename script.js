@@ -2759,8 +2759,13 @@ function updateDashboardCategoryMonthSelector(currentYear, currentMonth) {
 
     const sortedMonths = Array.from(allMonths).sort().reverse();
 
-    // Store currently selected options to preserve them if possible
-    const currentSelections = Array.from(selector.selectedOptions).map(opt => opt.value);
+    // Quand la periode du tableau de bord change, le widget se recale sur ce mois.
+    // Sinon (simple rafraichissement), on conserve la selection manuelle de l'utilisateur.
+    const periodChanged = selector.dataset.period !== currentMonthStr;
+    selector.dataset.period = currentMonthStr;
+    const currentSelections = periodChanged
+        ? []
+        : Array.from(selector.selectedOptions).map(opt => opt.value);
 
     selector.innerHTML = '';
 
@@ -6671,17 +6676,17 @@ function renderDashboardExtras(year, month) {
     // Courbe du patrimoine
     renderPatrimonyChart(year, month);
 
-    // --- Dernières transactions ---
+    // --- Dernières transactions (limitées au mois sélectionné) ---
     const feed = document.getElementById('dash-recent-list');
     if (feed) {
         const list = (appData.transactions || [])
-            .slice()
-            .filter(t => t.date)
+            .filter(t => typeof t.date === 'string' && t.date.startsWith(monthStr))
             .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
             .slice(0, 8);
 
         if (list.length === 0) {
-            feed.innerHTML = '<div class="feed-empty">Aucune transaction pour le moment.</div>';
+            feed.innerHTML = '<div class="feed-empty">Aucune transaction en ' +
+                MONTH_NAMES_FR[month - 1].toLowerCase() + ' ' + year + '.</div>';
         } else {
             feed.innerHTML = list.map(t => {
                 const isIncome = t.type === 'income' || t.type === 'salary' || t.type === 'investment_return';
