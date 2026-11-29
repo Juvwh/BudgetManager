@@ -2621,11 +2621,22 @@ function computeBilanMonths() {
 
 /* ---------- Barre de répartition : où sont partis les revenus ---------- */
 // Ordre identique à l'équation : mis de côté, dépensé, (déficit), solde restant
-function bilanBarHtml(m, large) {
-    const covered = Math.min(m.spent, Math.max(0, m.gross - m.saved));
-    const deficit = Math.max(0, m.spent - covered);
+function bilanBarParts(m) {
+    const covered = Math.min(m.spent, Math.max(0, m.gross - m.saved)); // dépenses couvertes par les revenus
+    const deficit = Math.max(0, m.spent - covered);                     // dépenses au-delà des revenus
     const left = Math.max(0, m.gross - m.saved - m.spent);
-    const base = m.saved + covered + deficit + left;
+    return { covered, deficit, left, total: m.saved + covered + deficit + left };
+}
+
+/**
+ * @param scaleMax  Montant correspondant à 100 % de la largeur. Dans l'historique, c'est
+ *                  le plus gros mois : toutes les barres partagent la même échelle et une
+ *                  même longueur représente partout le même montant. Sans valeur, la barre
+ *                  est rapportée à son propre total (bilan détaillé d'un seul mois).
+ */
+function bilanBarHtml(m, large, scaleMax) {
+    const { covered, deficit, left, total } = bilanBarParts(m);
+    const base = scaleMax > 0 ? Math.max(scaleMax, total) : total;
     if (base <= 0) return '<span class="bilan-bar is-empty"></span>';
 
     const seg = (cls, value, label) => value > 0
@@ -2830,6 +2841,9 @@ function renderBilanHistory(months) {
     if (!previouslyRendered) openYears.add(String(months[0].year));
     if (bilanSelectedMonth) openYears.add(bilanSelectedMonth.slice(0, 4));
 
+    // Échelle commune à toutes les barres : le mois au plus gros total occupe toute la largeur
+    const barScale = Math.max(...months.map(m => bilanBarParts(m).total));
+
     const years = [];
     months.forEach(m => {
         let group = years.find(g => g.year === m.year);
@@ -2861,7 +2875,7 @@ function renderBilanHistory(months) {
             <button type="button" class="bilan-row${selected ? ' is-selected' : ''}${m.status === 'future' ? ' is-future' : ''}" data-month="${m.key}" aria-pressed="${selected}">
                 <span class="bilan-cell-month">
                     <span class="bilan-month-name">${bilanMonthLabel(m.key)}${m.status === 'current' ? ' <span class="bilan-badge">En cours</span>' : ''}${investNote}</span>
-                    ${bilanBarHtml(m, false)}
+                    ${bilanBarHtml(m, false, barScale)}
                 </span>
                 <span class="bilan-cell num" data-label="Revenus" title="${fmtEuro(m.gross)}">${bilanRoundEuro(m.gross)}</span>
                 <span class="bilan-cell num text-primary" data-label="Mis de côté" title="${fmtEuro(m.saved)}">${bilanRoundEuro(m.saved)}</span>

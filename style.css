@@ -3507,6 +3507,9 @@ button.bilan-row.is-selected:hover {
         box-shadow: inset 3px 0 0 var(--accent-color);
     }
 
+    /* La carte du mois a déjà le fond --surface-2 : piste de barre en --card-bg pour rester visible */
+    .bilan-row .bilan-bar { background: var(--card-bg); }
+
     .bilan-cell-month { grid-area: month; }
     .bilan-cell[data-label="Revenus"] { grid-area: income; }
     .bilan-cell[data-label="Mis de côté"] { grid-area: saved; }
