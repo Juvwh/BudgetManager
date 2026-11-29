@@ -899,7 +899,7 @@
     <div class="page-head">
         <div class="page-head-text">
             <h2>Analyse</h2>
-            <p class="page-sub">Bilan mensuel et épargne accumulée</p>
+            <p class="page-sub">Ce qui vous reste chaque mois et ce que vous mettez de côté</p>
         </div>
     </div>
 
@@ -908,20 +908,100 @@
         <a href="#" class="nav-link subnav-link active" data-target="savings">Bilan &amp; épargne</a>
     </nav>
 
-    <div class="summary-cards">
-        <div class="card stat-card">
-            <div class="stat-head"><h3>Bénéfice réel</h3></div>
-            <p id="savings-view-total">0.00 €</p>
-            <span class="stat-delta">Cumul tous les mois</span>
-            <div class="card-foot">
-                <span>Ce mois-ci</span>
-                <strong id="savings-view-current-month">0.00 €</strong>
+    <!-- Lexique : chaque terme de la page expliqué en une phrase -->
+    <details class="bilan-help">
+        <summary>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+            Comment lire ce bilan ?
+        </summary>
+        <dl class="bilan-glossary">
+            <div>
+                <dt><span class="bilan-dot dot-income"></span>Revenus reçus</dt>
+                <dd>Vos salaires et autres rentrées du mois. Un remboursement n'est pas compté comme revenu : il est déduit de la dépense remboursée.</dd>
+            </div>
+            <div>
+                <dt><span class="bilan-dot dot-saved"></span>Mis de côté</dt>
+                <dd>La part de salaire que vous avez choisi d'épargner en l'ajoutant (champ « Montant à épargner »).</dd>
+            </div>
+            <div>
+                <dt><span class="bilan-dot dot-spent"></span>Dépensé</dt>
+                <dd>Toutes les dépenses du mois, charges prévues comprises. Les versements vers vos investissements n'en font pas partie.</dd>
+            </div>
+            <div>
+                <dt><span class="bilan-dot dot-left"></span>Solde du mois</dt>
+                <dd>Revenus reçus − Mis de côté − Dépensé : ce qui reste sur le compte. C'est le même chiffre que « Solde du mois » sur l'accueil. Négatif = <strong>déficit</strong> (vous avez dépensé plus que vos revenus disponibles).</dd>
+            </div>
+            <div>
+                <dt>Épargne totale</dt>
+                <dd>Mis de côté + Solde du mois : tout l'argent reçu que vous n'avez pas dépensé.</dd>
+            </div>
+            <div>
+                <dt>Taux d'épargne</dt>
+                <dd>Épargne totale ÷ Revenus reçus. 20 % signifie que vous gardez 1 € sur 5 gagnés.</dd>
+            </div>
+            <div>
+                <dt>Objectif de dépenses</dt>
+                <dd>Vos dépenses courantes (tout sauf les charges prévues) comparées à l'objectif du mois fixé dans Réglages. « De marge » : vous êtes resté en dessous. « De trop » : vous l'avez dépassé.</dd>
+            </div>
+            <div id="bilan-help-mv" hidden>
+                <dt>Chèques repas</dt>
+                <dd>Par défaut, la part payée en chèques repas n'est pas comptée dans les dépenses.</dd>
+            </div>
+        </dl>
+    </details>
+
+    <!-- 1. Bilan détaillé d'un mois : Revenus − Mis de côté − Dépensé = Solde -->
+    <div class="card bilan-hero" id="bilan-hero">
+        <div class="card-head">
+            <div class="bilan-hero-title">
+                <h3 id="bilan-hero-title">Bilan du mois</h3>
+                <small class="muted">Choisissez un mois ici ou cliquez dans l'historique</small>
+            </div>
+            <div class="field-inline">
+                <label for="bilan-month-select">Mois</label>
+                <select id="bilan-month-select"></select>
             </div>
         </div>
+        <div id="bilan-hero-body"></div>
+    </div>
+
+    <!-- 2. Totaux depuis le premier mois enregistré -->
+    <div class="bilan-section-head">
+        <h3>Depuis le début</h3>
+        <small class="muted" id="bilan-since"></small>
+    </div>
+    <div class="summary-cards bilan-totals">
+        <div class="card stat-card stat-total">
+            <div class="stat-head">
+                <span class="stat-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg></span>
+                <h3>Épargne totale</h3>
+            </div>
+            <p id="bilan-total-all">0.00 €</p>
+            <span class="stat-delta">Mis de côté + soldes cumulés</span>
+        </div>
         <div class="card stat-card stat-accent">
-            <div class="stat-head"><h3>Total épargné</h3></div>
+            <div class="stat-head">
+                <span class="stat-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span>
+                <h3>Mis de côté</h3>
+            </div>
             <p id="savings-view-real-saved">0.00 €</p>
-            <span class="stat-delta">Mis de côté lors de l'ajout des salaires</span>
+            <span class="stat-delta">Épargné à l'ajout des salaires</span>
+        </div>
+        <div class="card stat-card stat-balance">
+            <div class="stat-head">
+                <span class="stat-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v8"/><path d="M8 8h8"/><path d="M8 18h8"/></svg></span>
+                <h3>Soldes cumulés</h3>
+            </div>
+            <p id="savings-view-total">0.00 €</p>
+            <span class="stat-delta">Somme des soldes de chaque mois</span>
+        </div>
+        <div class="card stat-card">
+            <div class="stat-head">
+                <span class="stat-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></span>
+                <h3>Objectif tenu</h3>
+            </div>
+            <p id="bilan-goal-count">—</p>
+            <span class="stat-delta" id="bilan-goal-count-note">Mois terminés sous l'objectif de dépenses</span>
         </div>
         <div id="savings-view-mv-container" class="card stat-card stat-accent" style="display: none;">
             <div class="stat-head"><h3>Valorisation chèques repas</h3></div>
@@ -930,25 +1010,21 @@
         </div>
     </div>
 
-    <div class="card">
-        <div class="card-head"><h3>Récapitulatif par mois</h3></div>
-        <div class="table-container">
-            <table id="table-savings-history">
-                <thead>
-                    <tr>
-                        <th>Mois</th>
-                        <th>Revenus réels</th>
-                        <th>Objectif</th>
-                        <th>Dépenses réelles</th>
-                        <th>Économie (Bilan)</th>
-                        <th>Épargne du mois</th>
-                        <th>Bénéfice Réel</th>
-                        <th class="col-investment-month" style="display: none;">Investi ce mois</th>
-                    </tr>
-                </thead>
-                <tbody></tbody>
-            </table>
+    <!-- 3. Historique : une ligne par mois, regroupées par année -->
+    <div class="card bilan-history-card">
+        <div class="card-head">
+            <div>
+                <h3>Historique mois par mois</h3>
+                <small class="muted">La barre montre où sont partis les revenus de chaque mois</small>
+            </div>
+            <div class="bilan-legend" aria-hidden="true">
+                <span><i class="bilan-dot dot-saved"></i>Mis de côté</span>
+                <span><i class="bilan-dot dot-spent"></i>Dépensé</span>
+                <span><i class="bilan-dot dot-left"></i>Solde restant</span>
+                <span><i class="bilan-dot dot-deficit"></i>Déficit</span>
+            </div>
         </div>
+        <div id="bilan-history"></div>
     </div>
 </section>
 

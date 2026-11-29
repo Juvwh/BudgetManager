@@ -3038,3 +3038,494 @@ tbody td[data-label="Actions"] { white-space: nowrap; }
 @media (max-width: 560px) {
     .month-picker { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+/* -------------------------------------------------------------------------
+   ANALYSE : BILAN & ÉPARGNE
+   Un mois = Revenus reçus − Mis de côté − Dépensé = Solde du mois.
+   Les mêmes couleurs servent partout sur la page (pastilles, barres, lexique).
+   ------------------------------------------------------------------------- */
+:root { --bilan-spent: #f0a3a6; }
+body[data-theme="dark"] { --bilan-spent: #9a4549; }
+
+/* Pastilles de couleur et segments de barre */
+.bilan-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    margin-right: 0.4rem;
+    flex-shrink: 0;
+    background: var(--text-muted);
+}
+.bilan-dot.dot-income { background: var(--text-muted); }
+.bilan-dot.dot-saved, .bilan-seg.seg-saved { background: var(--accent-color); }
+.bilan-dot.dot-spent, .bilan-seg.seg-spent { background: var(--bilan-spent); }
+.bilan-dot.dot-left, .bilan-seg.seg-left { background: var(--success-color); }
+.bilan-dot.dot-deficit, .bilan-seg.seg-deficit {
+    background: repeating-linear-gradient(135deg, var(--danger-color) 0 3px, var(--danger-soft) 3px 6px);
+}
+
+/* ---- Lexique repliable ---- */
+.bilan-help {
+    margin-bottom: 1.1rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--r-md);
+    background: var(--card-bg);
+}
+
+.bilan-help > summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.7rem 1rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--accent-color);
+    border-radius: var(--r-md);
+}
+
+.bilan-help > summary::-webkit-details-marker { display: none; }
+
+.bilan-help > summary::after {
+    content: "";
+    margin-left: auto;
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.15s ease;
+    opacity: 0.7;
+}
+
+.bilan-help[open] > summary::after { transform: rotate(-135deg); }
+
+.bilan-glossary {
+    margin: 0;
+    padding: 0.9rem 1rem 1rem;
+    border-top: 1px solid var(--border-color);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0.85rem 1.5rem;
+}
+
+.bilan-glossary dt {
+    display: flex;
+    align-items: center;
+    font-size: 0.9rem;
+    font-weight: 650;
+}
+
+.bilan-glossary dd {
+    margin: 0.15rem 0 0;
+    font-size: 0.85rem;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
+.bilan-glossary dd strong { color: var(--text-color); }
+
+/* ---- Bilan détaillé du mois ---- */
+.bilan-hero .card-head { align-items: flex-start; }
+
+.bilan-hero-title h3 {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: 1.1rem;
+}
+
+.bilan-hero-title small { display: block; margin-top: 0.15rem; }
+
+.bilan-badge {
+    display: inline-block;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 650;
+    letter-spacing: 0;
+    background: var(--accent-soft);
+    color: var(--accent-color);
+}
+
+.bilan-badge.is-neutral { background: var(--surface-2); color: var(--text-muted); }
+
+.bilan-equation {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: stretch;
+    gap: 0.55rem;
+}
+
+.bilan-eq-op {
+    align-self: center;
+    font-size: 1.45rem;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--text-muted);
+}
+
+.bilan-eq-op.is-first { display: none; }
+
+.bilan-eq-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+    padding: 0.85rem 0.95rem;
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+}
+
+.bilan-eq-label {
+    display: flex;
+    align-items: center;
+    font-size: 0.72rem;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+
+.bilan-eq-value {
+    font-size: clamp(1.05rem, 1.6vw, 1.5rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.bilan-eq-item small {
+    font-size: 0.78rem;
+    line-height: 1.3;
+    color: var(--text-muted);
+}
+
+.bilan-eq-result.is-positive { background: var(--success-soft); }
+.bilan-eq-result.is-negative { background: var(--danger-soft); }
+
+/* Barre de répartition (historique et bilan détaillé) */
+.bilan-bar {
+    display: flex;
+    gap: 2px;
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--surface-2);
+}
+
+.bilan-bar-lg { height: 14px; margin-top: 1rem; }
+
+.bilan-seg { display: block; height: 100%; min-width: 3px; }
+
+.bilan-kpis {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 1.6rem;
+    margin-top: 1.1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.bilan-kpi {
+    flex: 1 1 170px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.bilan-kpi-goal { flex: 2 1 300px; }
+
+.bilan-kpi-value {
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+.bilan-kpi-text { margin: 0; font-size: 0.9rem; }
+
+.bilan-kpi .link-quiet { align-self: flex-start; }
+
+.bilan-meter {
+    height: 8px;
+    margin: 0.2rem 0 0.1rem;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-color);
+    overflow: hidden;
+}
+
+.bilan-meter > span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent-color);
+}
+
+.bilan-meter.is-over > span { background: var(--danger-color); }
+
+/* ---- Totaux ---- */
+.bilan-section-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.6rem;
+    margin: 1.5rem 0 0.7rem;
+}
+
+.bilan-totals { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+
+.stat-total .stat-icon { background: var(--success-soft); color: var(--success-color); }
+
+.bilan-goal-count-total {
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--text-muted);
+}
+
+/* ---- Historique ---- */
+.bilan-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.9rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.bilan-legend span { display: inline-flex; align-items: center; }
+
+.bilan-year { border-top: 1px solid var(--border-color); }
+.bilan-year:first-child { border-top: none; }
+
+.bilan-year > summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.35rem 1rem;
+    padding: 0.8rem 0.25rem;
+}
+
+.bilan-year > summary::-webkit-details-marker { display: none; }
+
+.bilan-year-name {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.bilan-year-name::before {
+    content: "";
+    border-left: 6px solid currentColor;
+    border-top: 5px solid transparent;
+    border-bottom: 5px solid transparent;
+    opacity: 0.55;
+    transition: transform 0.15s ease;
+}
+
+.bilan-year[open] .bilan-year-name::before { transform: rotate(90deg); }
+
+.bilan-year-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.2rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+
+.bilan-year-stats strong:not([class]) { color: var(--text-color); }
+
+.bilan-rows { padding-bottom: 0.6rem; }
+
+.bilan-row {
+    display: grid;
+    grid-template-columns: minmax(150px, 2.2fr) repeat(4, minmax(62px, 1fr)) minmax(138px, 1.4fr);
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.7rem 0.75rem;
+    border: none;
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 -1px 0 var(--border-color);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+}
+
+button.bilan-row:hover { background: var(--surface-2); }
+
+.bilan-row:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
+
+.bilan-row.is-selected,
+button.bilan-row.is-selected:hover {
+    background: var(--accent-soft);
+    box-shadow: inset 3px 0 0 var(--accent-color);
+}
+
+.bilan-row.is-future { opacity: 0.6; }
+
+.bilan-row-head {
+    cursor: default;
+    padding-top: 0.25rem;
+    padding-bottom: 0.45rem;
+    font-size: 0.7rem;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+
+.bilan-row-head > span { display: inline-flex; align-items: center; white-space: nowrap; }
+.bilan-row-head > .num { justify-content: flex-end; }
+
+.bilan-row .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.bilan-cell-month {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.bilan-month-name {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 650;
+}
+
+.bilan-month-note {
+    margin-left: auto;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.bilan-cell { font-size: 0.92rem; white-space: nowrap; }
+
+.bilan-cell-balance { font-weight: 700; }
+
+.bilan-cell-goal { display: flex; }
+
+.bilan-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 650;
+    white-space: nowrap;
+    background: var(--surface-2);
+    color: var(--text-muted);
+}
+
+.bilan-pill.is-ok { background: var(--success-soft); color: var(--success-color); }
+.bilan-pill.is-over { background: var(--danger-soft); color: var(--danger-color); }
+.bilan-pill.is-current { background: var(--accent-soft); color: var(--accent-color); }
+
+.bilan-empty {
+    margin: 0;
+    padding: 1.5rem 0.5rem;
+    text-align: center;
+    color: var(--text-muted);
+}
+
+/* Écrans moyens : les 4 totaux en 2 × 2 plutôt que 3 + 1 */
+@media (max-width: 1180px) {
+    .bilan-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---- Mobile : équation en colonne façon ticket, mois en cartes ---- */
+@media (max-width: 768px) {
+    .bilan-totals { gap: 0.6rem; }
+    .bilan-totals .card { padding: 0.85rem 0.8rem; }
+    .bilan-totals .stat-card p { font-size: clamp(1.05rem, 5.2vw, 1.4rem); }
+    .bilan-totals .stat-delta { font-size: 0.72rem; }
+
+    .bilan-equation {
+        grid-template-columns: 1.3rem minmax(0, 1fr);
+        gap: 0.45rem 0.35rem;
+    }
+
+    .bilan-eq-op,
+    .bilan-eq-op.is-first {
+        display: block;
+        font-size: 1.15rem;
+        text-align: center;
+    }
+
+    .bilan-eq-item {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 0.6rem;
+        row-gap: 0.1rem;
+        padding: 0.6rem 0.75rem;
+    }
+
+    .bilan-eq-label { grid-column: 1; grid-row: 1; }
+    .bilan-eq-item small { grid-column: 1; grid-row: 2; }
+    .bilan-eq-value { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 1.1rem; }
+
+    .bilan-legend { font-size: 0.75rem; }
+
+    .bilan-row-head { display: none; }
+
+    .bilan-row {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-areas:
+            "month month month"
+            "income saved spent"
+            "balance goal goal";
+        gap: 0.6rem;
+        padding: 0.85rem;
+        margin-bottom: 0.55rem;
+        border: 1px solid var(--border-color);
+        border-radius: var(--r-md);
+        box-shadow: none;
+        background: var(--surface-2);
+    }
+
+    .bilan-row.is-selected,
+    button.bilan-row.is-selected:hover {
+        border-color: var(--accent-color);
+        box-shadow: inset 3px 0 0 var(--accent-color);
+    }
+
+    .bilan-cell-month { grid-area: month; }
+    .bilan-cell[data-label="Revenus"] { grid-area: income; }
+    .bilan-cell[data-label="Mis de côté"] { grid-area: saved; }
+    .bilan-cell[data-label="Dépensé"] { grid-area: spent; }
+    .bilan-cell-balance { grid-area: balance; font-size: 1.05rem; }
+    .bilan-cell-goal { grid-area: goal; justify-content: flex-end; align-self: end; }
+
+    .bilan-row .num { text-align: left; }
+
+    .bilan-cell::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: 1px;
+        font-size: 0.64rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-muted);
+    }
+
+    .bilan-cell-goal::before { display: none; }
+}

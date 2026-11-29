@@ -2551,173 +2551,383 @@ function attachChartHoverTooltip(canvas) {
 }
 
 
-function renderSavings() {
-    let allMonths = new Set();
+/* =========================================================================
+   ANALYSE : BILAN & ÉPARGNE
+   Chaque mois se lit comme une équation :
+       Revenus reçus − Mis de côté − Dépensé = Solde du mois
+   - « Mis de côté »   : part des salaires épargnée à la saisie (savedAmount)
+   - « Solde du mois » : ce qui reste sur le compte (même valeur qu'à l'accueil)
+   - « Objectif »      : dépenses hors charges prévues comparées à l'objectif
+   La page affiche : le détail d'un mois, les totaux, puis l'historique.
+   ========================================================================= */
+
+// Mois affiché dans le bilan détaillé ('AAAA-MM'), choisi par l'utilisateur
+let bilanSelectedMonth = null;
+
+function bilanMonthLabel(key, withYear) {
+    const [year, month] = key.split('-').map(Number);
+    const name = MONTH_NAMES_FR[month - 1];
+    const label = name.charAt(0).toUpperCase() + name.slice(1);
+    return withYear ? label + ' ' + year : label;
+}
+
+// Montant arrondi à l'euro, pour garder l'historique lisible (le détail exact est au survol)
+function bilanRoundEuro(value, withSign) {
+    const n = Math.round(Number(value) || 0);
+    const sign = withSign ? (n > 0 ? '+' : (n < 0 ? '-' : '')) : (n < 0 ? '-' : '');
+    return sign + Math.abs(n) + ' €';
+}
+
+function bilanSignClass(value) {
+    return value >= 0 ? 'text-green' : 'text-red';
+}
+
+/** Calcule le bilan de chaque mois ayant au moins une opération (du plus récent au plus ancien). */
+function computeBilanMonths() {
     const effectiveTrans = getEffectiveTransactions();
+    const currentKey = plannedTodayKey();
 
-    // Add all months with transactions
+    const keys = new Set();
     effectiveTrans.forEach(t => {
-        if (t.date && t.date.length >= 7) {
-            allMonths.add(t.date.substring(0, 7));
-        }
+        if (t.date && t.date.length >= 7) keys.add(t.date.slice(0, 7));
     });
 
-    // Add all months with specific goals
-    if (appData.monthlyGoals) {
-        Object.keys(appData.monthlyGoals).forEach(month => {
-            allMonths.add(month);
-        });
-    }
-
-    // Sort months descending (newest first)
-    const sortedMonths = Array.from(allMonths).sort().reverse();
-
-    let totalRealProfit = 0;
-    let currentMonthRealProfit = 0;
-    let totalSavings = 0;
-    let totalRealSaved = 0;
-    const tbody = document.querySelector('#table-savings-history tbody');
-    tbody.innerHTML = '';
-
-    const monthNames = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
-
-    const today = new Date();
-    const currentMonthStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-
-    sortedMonths.forEach(monthStr => {
-        const parts = monthStr.split('-');
-        const year = parseInt(parts[0], 10);
-        const month = parseInt(parts[1], 10);
-
+    return Array.from(keys).sort().reverse().map(key => {
+        const [year, month] = key.split('-').map(Number);
         const data = getMonthData(year, month);
+        const planned = getPlannedChargesStatus(year, month, effectiveTrans).actualTotal;
+        const goal = getGoalForMonth(year, month);
+        const budgetSpend = Math.max(0, data.expense - planned);
+        const gross = data.income + data.savings;  // getMonthData exclut la part épargnée des revenus
+        const balance = data.income - data.expense;
 
-        let goal = appData.spendingGoal;
-        if (appData.monthlyGoals && appData.monthlyGoals[monthStr] !== undefined) {
-            goal = appData.monthlyGoals[monthStr];
-        }
+        return {
+            key, year, month,
+            gross,
+            saved: data.savings,
+            spent: data.expense,
+            planned,
+            balance,
+            kept: data.savings + balance,
+            rate: gross > 0 ? (data.savings + balance) / gross : null,
+            goal,
+            budgetSpend,
+            margin: goal - budgetSpend,
+            invested: data.investmentTransfers,
+            status: key === currentKey ? 'current' : (key > currentKey ? 'future' : 'past')
+        };
+    }).filter(m => m.gross > 0 || m.spent > 0 || m.invested > 0);
+}
 
-        const plannedActual = getPlannedChargesStatus(year, month, effectiveTrans).actualTotal;
-        const savingsForMonth = goal - Math.max(0, data.expense - plannedActual);
-        totalSavings += savingsForMonth;
-        totalRealSaved += data.savings;
+/* ---------- Barre de répartition : où sont partis les revenus ---------- */
+// Ordre identique à l'équation : mis de côté, dépensé, (déficit), solde restant
+function bilanBarHtml(m, large) {
+    const covered = Math.min(m.spent, Math.max(0, m.gross - m.saved));
+    const deficit = Math.max(0, m.spent - covered);
+    const left = Math.max(0, m.gross - m.saved - m.spent);
+    const base = m.saved + covered + deficit + left;
+    if (base <= 0) return '<span class="bilan-bar is-empty"></span>';
 
-        const realProfit = data.income - data.expense;
-        totalRealProfit += realProfit;
+    const seg = (cls, value, label) => value > 0
+        ? `<span class="bilan-seg ${cls}" style="width:${(value / base * 100).toFixed(2)}%" title="${label} : ${fmtEuro(value)}"></span>`
+        : '';
+    const summary = `Mis de côté ${fmtEuro(m.saved)}, dépensé ${fmtEuro(m.spent)}, ` +
+        (deficit > 0 ? `déficit ${fmtEuro(deficit)}` : `solde restant ${fmtEuro(left)}`);
 
-        if (monthStr === currentMonthStr) {
-            currentMonthRealProfit = realProfit;
-        }
+    return `<span class="bilan-bar${large ? ' bilan-bar-lg' : ''}" role="img" aria-label="${summary}">` +
+        seg('seg-saved', m.saved, 'Mis de côté') +
+        seg('seg-spent', covered, 'Dépensé') +
+        seg('seg-deficit', deficit, 'Déficit (dépensé au-delà des revenus)') +
+        seg('seg-left', left, 'Solde restant') +
+        '</span>';
+}
 
-        const tr = document.createElement('tr');
+/* ---------- Pastille d'objectif ---------- */
+function bilanGoalPill(m) {
+    if (m.status === 'future') return '<span class="bilan-pill is-neutral">À venir</span>';
+    if (!(m.goal > 0)) return '<span class="bilan-pill is-neutral">Pas d\'objectif</span>';
 
-        const formattedMonth = `${monthNames[month - 1]} ${year}`;
+    const title = `${fmtEuro(m.budgetSpend)} de dépenses courantes pour un objectif de ${fmtEuro(m.goal)}`;
+    if (m.margin < 0) {
+        return `<span class="bilan-pill is-over" title="${title}">✕ ${bilanRoundEuro(-m.margin)} de trop</span>`;
+    }
+    if (m.status === 'current') {
+        return `<span class="bilan-pill is-current" title="${title}">${bilanRoundEuro(m.margin)} encore dispo</span>`;
+    }
+    return `<span class="bilan-pill is-ok" title="${title}">✓ ${bilanRoundEuro(m.margin)} de marge</span>`;
+}
 
-        // Define colors for UI
-        const savingsClass = savingsForMonth >= 0 ? 'text-green' : 'text-red';
-        const savingsSign = savingsForMonth >= 0 ? '+' : '';
-        const realProfitClass = realProfit >= 0 ? 'text-green' : 'text-red';
-        const realProfitSign = realProfit >= 0 ? '+' : '';
-        const incomeColor = 'text-green';
-        const incomeSign = '+';
+/* ---------- 1. Bilan détaillé du mois sélectionné ---------- */
+function renderBilanHero(months) {
+    const body = document.getElementById('bilan-hero-body');
+    const title = document.getElementById('bilan-hero-title');
+    const select = document.getElementById('bilan-month-select');
 
-        let invMonthHtml = '';
-        if (appData.investmentsEnabled) {
-            invMonthHtml = `<td data-label="Investi ce mois" class="col-investment-month">${data.investmentTransfers > 0 ? data.investmentTransfers.toFixed(2) + ' €' : '-'}</td>`;
-        } else {
-            invMonthHtml = `<td data-label="Investi ce mois" class="col-investment-month" style="display: none;"></td>`;
-        }
-
-        tr.innerHTML = `
-            <td data-label="Mois">${formattedMonth}</td>
-            <td data-label="Revenus réels" class="${incomeColor}">${incomeSign}${data.income.toFixed(2)} €</td>
-            <td data-label="Objectif">${goal.toFixed(2)} €</td>
-            <td data-label="Dépenses réelles" class="text-red">-${data.expense.toFixed(2)} €${plannedActual > 0 ? `<br><small class="muted">dont ${plannedActual.toFixed(2)} € de charges prévues</small>` : ''}</td>
-            <td data-label="Économie (Bilan)" class="${savingsClass}">${savingsSign}${savingsForMonth.toFixed(2)} €</td>
-            <td data-label="Épargne du mois" class="text-primary">${data.savings > 0 ? '+' : ''}${data.savings.toFixed(2)} €</td>
-            <td data-label="Bénéfice Réel" class="${realProfitClass}" style="font-weight: bold;">${realProfitSign}${realProfit.toFixed(2)} €</td>
-            ${invMonthHtml}
-        `;
-        tbody.appendChild(tr);
-    });
-
-    if (sortedMonths.length === 0) {
-        let colSpan = 7;
-        if (appData.investmentsEnabled) colSpan++;
-        tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align: center;">Aucune donnée disponible.</td></tr>`;
+    if (months.length === 0) {
+        title.textContent = 'Bilan du mois';
+        select.innerHTML = '';
+        select.disabled = true;
+        body.innerHTML = '<p class="bilan-empty">Aucune donnée pour l\'instant. Ajoutez vos premières transactions pour voir apparaître votre bilan.</p>';
+        return;
     }
 
-    // Investment columns toggles
-    const invColHeaders = document.querySelectorAll('.col-investment-month');
-    invColHeaders.forEach(th => {
-        th.style.display = appData.investmentsEnabled ? 'table-cell' : 'none';
-    });
+    // Mois par défaut : le mois en cours, sinon le dernier mois terminé
+    const m = months.find(x => x.key === bilanSelectedMonth)
+        || months.find(x => x.status === 'current')
+        || months.find(x => x.status === 'past')
+        || months[0];
+    bilanSelectedMonth = m.key;
 
-    const mvValContainer = document.getElementById('savings-view-mv-container');
+    select.disabled = false;
+    select.innerHTML = months.map(x =>
+        `<option value="${x.key}"${x.key === m.key ? ' selected' : ''}>${bilanMonthLabel(x.key, true)}${x.status === 'current' ? ' (en cours)' : ''}</option>`
+    ).join('');
+
+    title.innerHTML = `Bilan de ${bilanMonthLabel(m.key, true).toLowerCase()}` +
+        (m.status === 'current' ? ' <span class="bilan-badge">En cours</span>' : '') +
+        (m.status === 'future' ? ' <span class="bilan-badge is-neutral">À venir</span>' : '');
+
+    const spentNote = m.planned > 0
+        ? `dont ${fmtEuro(m.planned)} de charges prévues`
+        : 'Toutes les dépenses du mois';
+    const leftNote = m.balance >= 0
+        ? (m.status === 'current' ? 'Reste sur le compte à ce jour' : 'Resté sur le compte')
+        : 'Déficit : plus de dépenses que de revenus disponibles';
+
+    // Objectif de dépenses courantes
+    let goalHtml;
+    if (m.goal > 0) {
+        const pct = Math.min(100, (m.budgetSpend / m.goal) * 100);
+        const over = m.margin < 0;
+        let status;
+        if (over) status = `<strong class="text-red">${fmtEuro(-m.margin)} de dépassement</strong>`;
+        else if (m.status === 'current') status = `<strong class="text-green">${fmtEuro(m.margin)} encore disponibles</strong>`;
+        else status = `<strong class="text-green">${fmtEuro(m.margin)} de marge</strong>`;
+
+        goalHtml = `
+            <div class="bilan-meter${over ? ' is-over' : ''}"><span style="width:${pct.toFixed(1)}%"></span></div>
+            <p class="bilan-kpi-text">${fmtEuro(m.budgetSpend)} dépensés sur ${fmtEuro(m.goal)} · ${status}</p>
+            <small class="muted">${m.planned > 0 ? `Charges prévues (${fmtEuro(m.planned)}) non comptées` : 'Toutes les dépenses sauf les charges prévues'}</small>`;
+    } else {
+        goalHtml = `<p class="bilan-kpi-text">Aucun objectif défini pour ce mois.</p>
+            <a href="#" class="link-quiet" data-bilan-goto="settings">Définir un objectif</a>`;
+    }
+
+    const rateHtml = m.rate === null
+        ? '<strong class="bilan-kpi-value">—</strong><small class="muted">Aucun revenu ce mois-ci</small>'
+        : `<strong class="bilan-kpi-value ${bilanSignClass(m.rate)}">${Math.round(m.rate * 100)} %</strong>
+           <small class="muted">${m.kept >= 0
+                ? `${fmtEuro(m.kept)} gardés sur ${fmtEuro(m.gross)} reçus`
+                : `${fmtEuro(-m.kept)} dépensés de plus que les ${fmtEuro(m.gross)} reçus`}</small>`;
+
+    const investHtml = appData.investmentsEnabled ? `
+        <div class="bilan-kpi">
+            <span class="mini-label">Investi ce mois</span>
+            <strong class="bilan-kpi-value">${fmtEuro(m.invested)}</strong>
+            <small class="muted">Versé vers vos placements, non compté comme dépense</small>
+        </div>` : '';
+
+    body.innerHTML = `
+        <div class="bilan-equation">
+            <span class="bilan-eq-op is-first" aria-hidden="true"></span>
+            <div class="bilan-eq-item">
+                <span class="bilan-eq-label"><span class="bilan-dot dot-income"></span>Revenus reçus</span>
+                <strong class="bilan-eq-value">${fmtEuro(m.gross)}</strong>
+                <small>Salaires et autres rentrées</small>
+            </div>
+            <span class="bilan-eq-op" aria-hidden="true">−</span>
+            <div class="bilan-eq-item">
+                <span class="bilan-eq-label"><span class="bilan-dot dot-saved"></span>Mis de côté</span>
+                <strong class="bilan-eq-value text-primary">${fmtEuro(m.saved)}</strong>
+                <small>Épargné sur le salaire</small>
+            </div>
+            <span class="bilan-eq-op" aria-hidden="true">−</span>
+            <div class="bilan-eq-item">
+                <span class="bilan-eq-label"><span class="bilan-dot dot-spent"></span>Dépensé</span>
+                <strong class="bilan-eq-value">${fmtEuro(m.spent)}</strong>
+                <small>${spentNote}</small>
+            </div>
+            <span class="bilan-eq-op" aria-hidden="true">=</span>
+            <div class="bilan-eq-item bilan-eq-result ${m.balance >= 0 ? 'is-positive' : 'is-negative'}">
+                <span class="bilan-eq-label"><span class="bilan-dot ${m.balance >= 0 ? 'dot-left' : 'dot-deficit'}"></span>Solde du mois</span>
+                <strong class="bilan-eq-value ${bilanSignClass(m.balance)}">${fmtEuro(m.balance, true)}</strong>
+                <small>${leftNote}</small>
+            </div>
+        </div>
+
+        ${bilanBarHtml(m, true)}
+
+        <div class="bilan-kpis">
+            <div class="bilan-kpi bilan-kpi-goal">
+                <span class="mini-label">Objectif de dépenses courantes</span>
+                ${goalHtml}
+            </div>
+            <div class="bilan-kpi">
+                <span class="mini-label">Taux d'épargne</span>
+                ${rateHtml}
+            </div>
+            ${investHtml}
+        </div>`;
+}
+
+/* ---------- 2. Totaux depuis le début ---------- */
+function renderBilanTotals(months) {
+    const sum = (field) => months.reduce((s, m) => s + m[field], 0);
+    const totalSaved = sum('saved');
+    const totalBalance = sum('balance');
+    const totalAll = totalSaved + totalBalance;
+
+    const setAmount = (id, value, signed) => {
+        const el = document.getElementById(id);
+        el.textContent = fmtEuro(value, signed);
+        if (signed) el.className = bilanSignClass(value);
+    };
+    setAmount('bilan-total-all', totalAll, true);
+    setAmount('savings-view-real-saved', totalSaved, false);
+    setAmount('savings-view-total', totalBalance, true);
+
+    // Objectif : seuls les mois terminés comptent (le mois en cours peut encore évoluer)
+    const closed = months.filter(m => m.status === 'past' && m.goal > 0);
+    const kept = closed.filter(m => m.margin >= 0).length;
+    document.getElementById('bilan-goal-count').innerHTML = closed.length
+        ? `${kept}<span class="bilan-goal-count-total"> / ${closed.length} mois</span>`
+        : '—';
+    document.getElementById('bilan-goal-count-note').textContent = closed.length
+        ? 'Mois terminés sous l\'objectif de dépenses'
+        : 'Aucun mois terminé pour l\'instant';
+
+    const since = document.getElementById('bilan-since');
+    if (months.length) {
+        const first = months[months.length - 1].key;
+        since.textContent = `${months.length} mois, depuis ${bilanMonthLabel(first, true).toLowerCase()}`;
+    } else {
+        since.textContent = '';
+    }
+
+    const mvContainer = document.getElementById('savings-view-mv-container');
     if (appData.mealVouchersEnabled) {
-        mvValContainer.style.display = 'block';
+        mvContainer.style.display = 'block';
         const mvData = calculateMealVoucherData();
         document.getElementById('savings-view-mv-val').textContent = '+' + mvData.spentLast12m.toFixed(2) + ' €';
     } else {
-        mvValContainer.style.display = 'none';
+        mvContainer.style.display = 'none';
+    }
+    document.getElementById('bilan-help-mv').hidden = !appData.mealVouchersEnabled;
+}
+
+/* ---------- 3. Historique, regroupé par année ---------- */
+function renderBilanHistory(months) {
+    const container = document.getElementById('bilan-history');
+
+    if (months.length === 0) {
+        container.innerHTML = '<p class="bilan-empty">Aucune donnée disponible.</p>';
+        return;
     }
 
-    // Recalculate global totals independently of grouped months for robustness
-    let globalTotalProfit = 0;
-    let globalCurrentMonthProfit = 0;
-    let globalTotalSaved = 0;
+    // Conserver les années dépliées d'un rendu à l'autre (la plus récente au premier affichage)
+    const previouslyRendered = container.querySelector('.bilan-year') !== null;
+    const openYears = new Set(Array.from(container.querySelectorAll('.bilan-year[open]')).map(d => d.dataset.year));
+    if (!previouslyRendered) openYears.add(String(months[0].year));
+    if (bilanSelectedMonth) openYears.add(bilanSelectedMonth.slice(0, 4));
 
-    appData.transactions.forEach(t => {
-        let profitDiff = 0;
-        if (t.type === 'income') {
-            profitDiff = t.amount;
-        } else if (t.type === 'salary') {
-            profitDiff = t.amount - (t.savedAmount || 0);
-        } else if (t.type === 'expense') {
-            let actualAmount = t.amount;
-            let chartMode = window.currentChartMode || 'real';
-            if (chartMode === 'real' && t.mealVoucherPart > 0) {
-                actualAmount = t.amount - t.mealVoucherPart;
-            }
-            profitDiff = -actualAmount;
-        }
-
-        globalTotalProfit += profitDiff;
-
-        if (t.date && t.date.startsWith(currentMonthStr)) {
-            globalCurrentMonthProfit += profitDiff;
-        }
-
-        if (t.type === 'salary' && t.savedAmount) {
-            globalTotalSaved += t.savedAmount;
-        }
+    const years = [];
+    months.forEach(m => {
+        let group = years.find(g => g.year === m.year);
+        if (!group) { group = { year: m.year, months: [] }; years.push(group); }
+        group.months.push(m);
     });
 
-    // Update Real Profit view (Cumul Total)
-    const totalRealProfitElement = document.getElementById('savings-view-total');
-    if (globalTotalProfit >= 0) {
-        totalRealProfitElement.textContent = `+${globalTotalProfit.toFixed(2)} €`;
-        totalRealProfitElement.className = 'text-green';
-    } else {
-        totalRealProfitElement.textContent = `${globalTotalProfit.toFixed(2)} €`;
-        totalRealProfitElement.className = 'text-red';
-    }
+    const headRow = `
+        <div class="bilan-row bilan-row-head" aria-hidden="true">
+            <span>Mois</span>
+            <span class="num">Revenus</span>
+            <span class="num"><i class="bilan-dot dot-saved"></i>Mis de côté</span>
+            <span class="num"><i class="bilan-dot dot-spent"></i>Dépensé</span>
+            <span class="num"><i class="bilan-dot dot-left"></i>Solde</span>
+            <span>Objectif de dépenses</span>
+        </div>`;
 
-    // Update Real Profit view (Ce mois-ci)
-    const currentMonthRealProfitElement = document.getElementById('savings-view-current-month');
-    if (currentMonthRealProfitElement) {
-        if (globalCurrentMonthProfit >= 0) {
-            currentMonthRealProfitElement.textContent = `+${globalCurrentMonthProfit.toFixed(2)} €`;
-            currentMonthRealProfitElement.className = 'text-green';
-        } else {
-            currentMonthRealProfitElement.textContent = `${globalCurrentMonthProfit.toFixed(2)} €`;
-            currentMonthRealProfitElement.className = 'text-red';
+    container.innerHTML = years.map(group => {
+        const yearKept = group.months.reduce((s, m) => s + m.kept, 0);
+        const closed = group.months.filter(m => m.status === 'past' && m.goal > 0);
+        const goalsKept = closed.filter(m => m.margin >= 0).length;
+
+        const rows = group.months.map(m => {
+            const selected = m.key === bilanSelectedMonth;
+            const investNote = appData.investmentsEnabled && m.invested > 0
+                ? `<small class="bilan-month-note">${bilanRoundEuro(m.invested)} investis</small>`
+                : '';
+            return `
+            <button type="button" class="bilan-row${selected ? ' is-selected' : ''}${m.status === 'future' ? ' is-future' : ''}" data-month="${m.key}" aria-pressed="${selected}">
+                <span class="bilan-cell-month">
+                    <span class="bilan-month-name">${bilanMonthLabel(m.key)}${m.status === 'current' ? ' <span class="bilan-badge">En cours</span>' : ''}${investNote}</span>
+                    ${bilanBarHtml(m, false)}
+                </span>
+                <span class="bilan-cell num" data-label="Revenus" title="${fmtEuro(m.gross)}">${bilanRoundEuro(m.gross)}</span>
+                <span class="bilan-cell num text-primary" data-label="Mis de côté" title="${fmtEuro(m.saved)}">${bilanRoundEuro(m.saved)}</span>
+                <span class="bilan-cell num" data-label="Dépensé" title="${fmtEuro(m.spent)}">${bilanRoundEuro(m.spent)}</span>
+                <span class="bilan-cell num bilan-cell-balance ${bilanSignClass(m.balance)}" data-label="Solde" title="${fmtEuro(m.balance, true)}">${bilanRoundEuro(m.balance, true)}</span>
+                <span class="bilan-cell bilan-cell-goal" data-label="Objectif">${bilanGoalPill(m)}</span>
+            </button>`;
+        }).join('');
+
+        return `
+        <details class="bilan-year" data-year="${group.year}"${openYears.has(String(group.year)) ? ' open' : ''}>
+            <summary>
+                <span class="bilan-year-name">${group.year}</span>
+                <span class="bilan-year-stats">
+                    <span>Épargne totale <strong class="${bilanSignClass(yearKept)}">${bilanRoundEuro(yearKept, true)}</strong></span>
+                    ${closed.length ? `<span>Objectif tenu <strong>${goalsKept}/${closed.length}</strong> mois</span>` : ''}
+                </span>
+            </summary>
+            <div class="bilan-rows">${headRow}${rows}</div>
+        </details>`;
+    }).join('');
+}
+
+function renderSavings() {
+    const months = computeBilanMonths();
+    renderBilanHero(months);
+    renderBilanTotals(months);
+    renderBilanHistory(months);
+}
+
+/* ---------- Interactions : choix du mois détaillé ---------- */
+function selectBilanMonth(key, scrollToHero) {
+    bilanSelectedMonth = key;
+    renderSavings();
+    if (scrollToHero) {
+        const hero = document.getElementById('bilan-hero');
+        if (hero && hero.getBoundingClientRect().top < 0) {
+            hero.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
     }
-
-    // Update Real Saved view
-    const totalRealSavedElement = document.getElementById('savings-view-real-saved');
-    totalRealSavedElement.textContent = `+${globalTotalSaved.toFixed(2)} €`;
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+    const select = document.getElementById('bilan-month-select');
+    if (select) select.addEventListener('change', () => selectBilanMonth(select.value, false));
+
+    const history = document.getElementById('bilan-history');
+    if (history) {
+        history.addEventListener('click', (e) => {
+            const row = e.target.closest('.bilan-row[data-month]');
+            if (row) selectBilanMonth(row.dataset.month, true);
+        });
+    }
+
+    // Lien « Définir un objectif » : ouvre les Réglages via la navigation existante
+    const heroBody = document.getElementById('bilan-hero-body');
+    if (heroBody) {
+        heroBody.addEventListener('click', (e) => {
+            const link = e.target.closest('[data-bilan-goto]');
+            if (!link) return;
+            e.preventDefault();
+            const nav = document.querySelector(`.nav-link[data-target="${link.dataset.bilanGoto}"]`);
+            if (nav) nav.click();
+        });
+    }
+});
 
 function updateCategorySelectionTotal() {
     const totalSpan = document.getElementById('category-selection-total');
@@ -3122,7 +3332,10 @@ function renderSavingsRateChart(year, month) {
 
     const points = getRecentMonths(year, month, 12).map(m => {
         const data = getMonthData(m.year, m.month);
-        const rate = data.income > 0 ? ((data.income - data.expense) / data.income) * 100 : 0;
+        // M\u00eame d\u00e9finition que la page Bilan : (revenus re\u00e7us \u2212 d\u00e9penses) \u00f7 revenus re\u00e7us,
+        // la part \u00e9pargn\u00e9e des salaires (data.savings) faisant partie des revenus re\u00e7us
+        const gross = data.income + data.savings;
+        const rate = gross > 0 ? ((gross - data.expense) / gross) * 100 : 0;
         const p = {
             label: MONTH_ABBR_FR[m.month - 1] + ' ' + String(m.year).slice(2),
             value: Math.round(rate * 10) / 10
@@ -3130,7 +3343,7 @@ function renderSavingsRateChart(year, month) {
         p.tooltip = [
             p.label,
             'Taux d\u2019\u00e9pargne : ' + p.value.toFixed(1) + ' %',
-            'Revenus ' + fmtEuro(data.income) + ' \u00b7 D\u00e9penses ' + fmtEuro(data.expense)
+            'Revenus ' + fmtEuro(gross) + ' \u00b7 D\u00e9penses ' + fmtEuro(data.expense)
         ];
         return p;
     });
